@@ -23,9 +23,9 @@ button:disabled{opacity:.5}
 <label>Ukuran <select id="s"><option value="1920x1080">Landscape 1920×1080</option><option value="1080x1920">Vertikal 1080×1920</option><option value="1080x1080">Persegi 1080×1080</option></select></label>
 <label>Jumlah objek <input type="range" id="n" min="5" max="60" value="24"></label>
 <label>Besar objek <input type="range" id="z" min="40" max="300" value="130"></label>
-<button id="a">Acak variasi</button><button id="r">Rekam 10 detik</button><button id="d" hidden>Unduh video</button>
+<button id="a">Acak variasi</button><button id="r">Render 10 detik</button><button id="d" hidden>Unduh video</button>
 <p id="i" role="status"></p>
-</main><script>
+</main><script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.min.js"></script><script>
 const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),T=10;
 let seed=7,sprites=[],items=[],start=performance.now(),blob,ext;
 function sprite(im){const k=document.createElement('canvas'),r=512/Math.max(im.width,im.height);k.width=im.width*r;k.height=im.height*r;k.getContext('2d').drawImage(im,0,0,k.width,k.height);return k}
@@ -45,9 +45,13 @@ function setup(){
  items=Array.from({length:+$('n').value},()=>({x:rnd(),y:rnd(),p:rnd(),s:.5+rnd(),v:1+Math.floor(rnd()*2),k:Math.floor(rnd()*99)}));
 }
 function put(o,px,py,size,rot,al=1){const s=sprites[o.k%sprites.length],r=size/Math.max(s.width,s.height);x.save();x.globalAlpha=al;x.translate(px,py);x.rotate(rot);x.drawImage(s,-s.width*r/2,-s.height*r/2,s.width*r,s.height*r);x.restore()}
+let busy=false;
 function frame(now){
  requestAnimationFrame(frame);
- const t=((now-start)/1000%T)/T,W=c.width,H=c.height,z=+$('z').value,m=$('m').value,tau=Math.PI*2;
+ if(!busy)draw(((now-start)/1000%T+T)%T/T);
+}
+function draw(t){
+ const W=c.width,H=c.height,z=+$('z').value,m=$('m').value,tau=Math.PI*2;
  const [a,b]=$('b').value.split(','),g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);
  if(!sprites.length)return;
  const beat=1+.15*Math.pow(Math.max(0,Math.sin(t*tau*10)),4);
@@ -61,17 +65,31 @@ function frame(now){
 }
 ['s','n'].forEach(i=>$(i).oninput=setup);
 $('a').onclick=()=>{seed=1+Math.floor(Math.random()*1e6);setup()};
-$('r').onclick=()=>{
- if(!window.MediaRecorder){$('i').textContent='Browser ini belum bisa merekam. Coba Chrome di laptop.';return}
- const type=['video/mp4;codecs=avc1.640028','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
- ext=type.includes('mp4')?'mp4':'webm';
- const rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:16e6}),parts=[];
- rec.ondataavailable=e=>parts.push(e.data);
- rec.onstop=()=>{blob=new Blob(parts,{type});$('r').disabled=false;$('d').hidden=false;$('i').textContent='Selesai, format '+ext.toUpperCase()+'.'};
+$('r').onclick=async()=>{
+ if(!window.VideoEncoder||!window.Mp4Muxer){$('i').textContent='Render belum bisa di sini. Coba Chrome terbaru di laptop.';return}
  const controls=['f','m','b','s','n','z','a','r'];controls.forEach(i=>$(i).disabled=true);
- rec.addEventListener('stop',()=>controls.forEach(i=>$(i).disabled=false));
- start=performance.now();rec.start();$('i').textContent='Merekam… biarkan halaman tetap terbuka.';
- setTimeout(()=>rec.stop(),T*1000);
+ busy=true;$('d').hidden=true;
+ try{
+  const cfg={codec:'avc1.640028',width:c.width,height:c.height,bitrate:16e6,framerate:30};
+  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw new Error('codec');
+  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:c.width,height:c.height,frameRate:30},fastStart:'in-memory'});
+  let fail;
+  const enc=new VideoEncoder({output:(k,meta)=>mux.addVideoChunk(k,meta),error:e=>fail=e});
+  enc.configure(cfg);
+  const total=T*30;
+  for(let f=0;f<total;f++){
+   if(fail)throw fail;
+   draw(f/total);
+   const v=new VideoFrame(c,{timestamp:Math.round(f*1e6/30),duration:Math.round(1e6/30)});
+   enc.encode(v,{keyFrame:f%60===0});v.close();
+   if(f%10===0){$('i').textContent='Merender '+Math.round(f/total*100)+'%';await new Promise(r=>setTimeout(r))}
+   while(enc.encodeQueueSize>8&&!fail)await new Promise(r=>setTimeout(r,10));
+  }
+  await enc.flush();enc.close();mux.finalize();
+  blob=new Blob([mux.target.buffer],{type:'video/mp4'});ext='mp4';
+  $('d').hidden=false;$('i').textContent='Selesai, MP4 10 detik 30 fps.';
+ }catch(e){$('i').textContent='Render gagal di perangkat ini. Coba Chrome terbaru di laptop.'}
+ busy=false;start=performance.now();controls.forEach(i=>$(i).disabled=false);
 };
 setup();requestAnimationFrame(frame);
 (async()=>{const dl=window.claude?await claude.use('downloads'):null;
@@ -79,5 +97,5 @@ setup();requestAnimationFrame(frame);
   const filename='valentine-'+$('m').value+'.'+ext;
   if(dl)await dl.save({filename,data:blob});
   else{const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=filename;l.click()}
- }catch(e){$('i').textContent='Video belum tersimpan. Buka file HTML-nya langsung di Chrome, lalu rekam lagi.'}}})();
+ }catch(e){$('i').textContent='Video belum tersimpan. Buka file HTML-nya langsung di Chrome, lalu render lagi.'}}})();
 </script></body></html>
