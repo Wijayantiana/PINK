@@ -25,7 +25,7 @@ button:disabled{opacity:.5}
 <label>Besar objek <input type="range" id="z" min="40" max="300" value="130"></label>
 <button id="a">Acak variasi</button><button id="r">Render 10 detik</button><button id="d" hidden>Unduh video</button>
 <p id="i" role="status"></p>
-</main><script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.min.js"></script><script>
+</main><script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js"></script><script>
 const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),T=10;
 let seed=7,sprites=[],items=[],start=performance.now(),blob,ext;
 function sprite(im){const k=document.createElement('canvas'),r=512/Math.max(im.width,im.height);k.width=im.width*r;k.height=im.height*r;k.getContext('2d').drawImage(im,0,0,k.width,k.height);return k}
@@ -65,13 +65,26 @@ function draw(t){
 }
 ['s','n'].forEach(i=>$(i).oninput=setup);
 $('a').onclick=()=>{seed=1+Math.floor(Math.random()*1e6);setup()};
+function record(){
+ const type=window.MediaRecorder&&['video/mp4;codecs=avc1','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ if(!type||!c.captureStream){$('i').textContent='Browser ini tidak bisa membuat video. Buka file HTML di Chrome.';return}
+ const controls=['f','m','b','s','n','z','a','r'],parts=[],rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6});
+ rec.ondataavailable=e=>parts.push(e.data);
+ rec.onstop=()=>{ext=type.includes('mp4')?'mp4':'webm';blob=new Blob(parts,{type});controls.forEach(i=>$(i).disabled=false);$('d').hidden=false;$('i').textContent='Selesai direkam ('+ext.toUpperCase()+'). Perangkat ini tidak bisa render, jadi dipakai rekam.'};
+ controls.forEach(i=>$(i).disabled=true);$('d').hidden=true;
+ start=performance.now();rec.start();$('i').textContent='Merekam 10 detik, biarkan halaman terbuka.';
+ setTimeout(()=>rec.stop(),T*1000);
+}
 $('r').onclick=async()=>{
- if(!window.VideoEncoder||!window.Mp4Muxer){$('i').textContent='Render belum bisa di sini. Coba Chrome terbaru di laptop.';return}
+ let cfg;
+ if(window.VideoEncoder&&window.Mp4Muxer)for(const codec of ['avc1.640028','avc1.4d0028','avc1.420028']){
+  const tryCfg={codec,width:c.width,height:c.height,bitrate:12e6,framerate:30};
+  try{if((await VideoEncoder.isConfigSupported(tryCfg)).supported){cfg=tryCfg;break}}catch(e){}
+ }
+ if(!cfg){record();return}
  const controls=['f','m','b','s','n','z','a','r'];controls.forEach(i=>$(i).disabled=true);
  busy=true;$('d').hidden=true;
  try{
-  const cfg={codec:'avc1.640028',width:c.width,height:c.height,bitrate:16e6,framerate:30};
-  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw new Error('codec');
   const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:c.width,height:c.height,frameRate:30},fastStart:'in-memory'});
   let fail;
   const enc=new VideoEncoder({output:(k,meta)=>mux.addVideoChunk(k,meta),error:e=>fail=e});
