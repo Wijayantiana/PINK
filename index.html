@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Motion Valentine</title>
+<meta name="claude:search" content="Pembuat motion video Valentine dari file vektor SVG. Pilih gerakan, warna latar dan ukuran, lalu rekam video looping.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fbeef1;--ink:#4a1426;--acc:#b81f4b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#2a0d17;--ink:#ffe8ee;--acc:#ff7a9c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#2a0d17;--ink:#ffe8ee;--acc:#ff7a9c;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:20px}
+h1{font:italic 600 30px Georgia,serif;margin:0 0 12px}
+canvas{display:block;max-width:100%;max-height:60vh;margin:auto}
+label{display:block;margin:10px 0}select,button,input{font:inherit;accent-color:var(--acc)}
+input[type=range]{width:100%}
+button{padding:10px 16px;margin:6px 6px 0 0;background:var(--acc);color:var(--bg);border:0;border-radius:20px}
+button:disabled{opacity:.5}
+</style></head><body><main>
+<h1>Motion Valentine</h1>
+<canvas id="c"></canvas>
+<label>File vektor SVG (boleh beberapa) <input type="file" id="f" accept=".svg,image/svg+xml" multiple></label>
+<label>Gerakan <select id="m"><option value="naik">Melayang naik</option><option value="jatuh">Jatuh berputar</option><option value="detak">Detak jantung</option><option value="orbit">Orbit berputar</option><option value="pola">Pola bergeser</option><option value="ledak">Menyebar dari tengah</option></select></label>
+<label>Latar <select id="b"><option value="#ffd6df,#ff8fab">Pink lembut</option><option value="#8c0f35,#2b0313">Merah mewah</option><option value="#fff6ee,#ffe1d6">Krem</option><option value="#3b1c71,#d76d9b">Senja ungu</option><option value="#00ff00,#00ff00">Green screen</option></select></label>
+<label>Ukuran <select id="s"><option value="1920x1080">Landscape 1920×1080</option><option value="1080x1920">Vertikal 1080×1920</option><option value="1080x1080">Persegi 1080×1080</option></select></label>
+<label>Jumlah objek <input type="range" id="n" min="5" max="60" value="24"></label>
+<label>Besar objek <input type="range" id="z" min="40" max="300" value="130"></label>
+<button id="a">Acak variasi</button><button id="r">Rekam 10 detik</button><button id="d" hidden>Unduh video</button>
+<p id="i" role="status"></p>
+</main><script>
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),T=10;
+let seed=7,sprites=[],items=[],start=performance.now(),blob,ext;
+function sprite(im){const k=document.createElement('canvas'),r=512/Math.max(im.width,im.height);k.width=im.width*r;k.height=im.height*r;k.getContext('2d').drawImage(im,0,0,k.width,k.height);return k}
+const load=src=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(sprite(im));im.onerror=no;im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(src)});
+const heart=col=>`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path fill="${col}" d="M50 90C-20 45 15-5 50 28C85-5 120 45 50 90Z"/><circle cx="30" cy="34" r="7" fill="#fff" opacity=".5"/></svg>`;
+Promise.all(['#e0245e','#ff7096','#ffc2d1'].map(h=>load(heart(h)))).then(a=>{if(!sprites.length)sprites=a});
+$('f').onchange=async e=>{try{
+ sprites=await Promise.all([...e.target.files].map(async f=>{
+  const doc=new DOMParser().parseFromString(await f.text(),'image/svg+xml'),s=doc.documentElement,v=(s.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);
+  if(v.length===4){s.setAttribute('width',v[2]);s.setAttribute('height',v[3])}
+  return load(new XMLSerializer().serializeToString(s))}));
+ $('i').textContent=sprites.length+' file SVG dipakai.';
+}catch(e){$('i').textContent='SVG tidak terbaca. Simpan ulang sebagai Plain SVG di Inkscape.'}};
+function setup(){
+ [c.width,c.height]=$('s').value.split('x').map(Number);
+ let q=seed;const rnd=()=>(q=(q*16807)%2147483647)/2147483647;
+ items=Array.from({length:+$('n').value},()=>({x:rnd(),y:rnd(),p:rnd(),s:.5+rnd(),v:1+Math.floor(rnd()*2),k:Math.floor(rnd()*99)}));
+}
+function put(o,px,py,size,rot,al=1){const s=sprites[o.k%sprites.length],r=size/Math.max(s.width,s.height);x.save();x.globalAlpha=al;x.translate(px,py);x.rotate(rot);x.drawImage(s,-s.width*r/2,-s.height*r/2,s.width*r,s.height*r);x.restore()}
+function frame(now){
+ requestAnimationFrame(frame);
+ const t=((now-start)/1000%T)/T,W=c.width,H=c.height,z=+$('z').value,m=$('m').value,tau=Math.PI*2;
+ const [a,b]=$('b').value.split(','),g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);
+ if(!sprites.length)return;
+ const beat=1+.15*Math.pow(Math.max(0,Math.sin(t*tau*10)),4);
+ items.forEach((o,i)=>{const size=z*o.s,w=Math.sin(tau*(t*2+o.p));
+  if(m==='naik'||m==='jatuh'){let f=(o.y+t*o.v)%1;if(m==='naik')f=1-f;put(o,o.x*W+w*40,f*(H+size*2)-size,size,m==='naik'?w*.25:tau*(t*o.v+o.p))}
+  else if(m==='detak')put(o,o.x*W,o.y*H,size*beat,(o.p-.5)*.6)
+  else if(m==='orbit'){const an=tau*(o.p+t),rr=Math.min(W,H)*(.15+.32*o.x);put(o,W/2+Math.cos(an)*rr,H/2+Math.sin(an)*rr,size*.8,an+Math.PI/2)}
+  else if(m==='ledak'){const f=(o.p+t*2)%1,an=tau*o.x,rr=f*Math.hypot(W,H)*.6;put(o,W/2+Math.cos(an)*rr,H/2+Math.sin(an)*rr,size*(.2+f),w*.3,Math.min(1,f*4,(1-f)*4))}
+ });
+ if(m==='pola'){const gap=z*1.6;let row=-2;for(let y=-2*gap+t*2*gap;y<H+gap;y+=gap,row++)for(let i=-1;i*gap<W+gap;i++)put({k:i+row+99},i*gap+(row&1)*gap/2,y,z*.75*beat,0)}
+}
+['s','n'].forEach(i=>$(i).oninput=setup);
+$('a').onclick=()=>{seed=1+Math.floor(Math.random()*1e6);setup()};
+$('r').onclick=()=>{
+ if(!window.MediaRecorder){$('i').textContent='Browser ini belum bisa merekam. Coba Chrome di laptop.';return}
+ const type=['video/mp4;codecs=avc1.640028','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ ext=type.includes('mp4')?'mp4':'webm';
+ const rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:16e6}),parts=[];
+ rec.ondataavailable=e=>parts.push(e.data);
+ rec.onstop=()=>{blob=new Blob(parts,{type});$('r').disabled=false;$('d').hidden=false;$('i').textContent='Selesai, format '+ext.toUpperCase()+'.'};
+ const controls=['f','m','b','s','n','z','a','r'];controls.forEach(i=>$(i).disabled=true);
+ rec.addEventListener('stop',()=>controls.forEach(i=>$(i).disabled=false));
+ start=performance.now();rec.start();$('i').textContent='Merekam… biarkan halaman tetap terbuka.';
+ setTimeout(()=>rec.stop(),T*1000);
+};
+setup();requestAnimationFrame(frame);
+(async()=>{const dl=window.claude?await claude.use('downloads'):null;
+ $('d').onclick=async()=>{try{
+  const filename='valentine-'+$('m').value+'.'+ext;
+  if(dl)await dl.save({filename,data:blob});
+  else{const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=filename;l.click()}
+ }catch(e){$('i').textContent='Video belum tersimpan. Buka file HTML-nya langsung di Chrome, lalu rekam lagi.'}}})();
+</script></body></html>
